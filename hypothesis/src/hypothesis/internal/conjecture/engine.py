@@ -800,7 +800,6 @@ class ConjectureRunner:
 
             if changed:
                 self.save_choices(data.choices)
-                self.interesting_examples[key] = data.as_result()  # type: ignore
                 self.save_failing_test_info(data.as_result())
                 self.interesting_test_cases[key] = data.as_result()  # type: ignore
                 if not self.using_hypothesis_backend:
@@ -1083,7 +1082,7 @@ class ConjectureRunner:
 
         # Create output file path in the same directory as the source file
         output_file = os.path.join(source_dir, "failing_test.py")
-        with BuildContext(tmp) as ctx:
+        with BuildContext(tmp, wrapped_test=state.wrapped_test) as ctx:
             args = state.stuff.args
             kwargs = dict(state.stuff.kwargs)
             kw, arg_slices = ctx.prep_args_kwargs_from_strategies(state.stuff.given_kwargs)
@@ -1618,7 +1617,7 @@ class ConjectureRunner:
         # have to use the primitive provider to interpret database bits...
         self._switch_to_hypothesis_provider = True
         with self._log_phase_statistics("reuse"):
-            self.reuse_existing_test_cases()
+            self.reuse_existing_examples()
         # Fast path for development: If the database gave us interesting
         # test cases from the previously stored shrunk key, don't try
         # shrinking it again as it's unlikely to work.

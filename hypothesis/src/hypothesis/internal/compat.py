@@ -25,7 +25,7 @@ from typing import (
     Optional,
     get_args,
 )
-
+from builtins import BaseExceptionGroup
 if TYPE_CHECKING:
     from typing_extensions import override as override
 

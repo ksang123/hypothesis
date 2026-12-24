@@ -69,11 +69,11 @@ class UnitTestGenerator:
             if cls.__module__ != "builtins":
                 yield cls.__module__, cls.__name__
 
-    def _eval_strategies(self, given_kwargs, choices):
+    def _eval_strategies(self, given_kwargs, choices, wrapped_test):
         data = ConjectureData.for_choices(choices)
         values = {}
         draws = {}
-        with BuildContext(data) as ctx:
+        with BuildContext(data, wrapped_test=wrapped_test) as ctx:
             with open("hypothesis_trace.log", "a") as f:
                 print("=" * 50, file=f)
             open_recording()
@@ -242,7 +242,7 @@ class UnitTestGenerator:
             lines.append(f"# Line number: {lineno}")
         lines.append(f"def test_run_failing_test_{test_name}():")
         given_kwargs = test.get("given_kwargs", {})
-        values, draws = self._eval_strategies(given_kwargs, test.get("choices", []))
+        values, draws = self._eval_strategies(given_kwargs, test.get("choices", []), test["test_func"])
 
         # if self._PRINT_SOURCE:
         #     lines.append('\t"""')

@@ -1537,7 +1537,7 @@ class StateForActualGivenExecution:
 
         from .internal.conjecture.data import ConjectureData
         from .control import BuildContext
-        context = BuildContext(ConjectureData.for_choices([]))
+        context = BuildContext(ConjectureData.for_choices([]), wrapped_test=self.wrapped_test)
 
         def register(value):
             """Register non-builtin objects with the BuildContext."""

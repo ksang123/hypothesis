@@ -12,7 +12,7 @@ from pathlib import Path
 import sys
 
 sys.path.append(str(Path(__file__).resolve().parents[2]))
-from tracing import trace_calls, getDraws, open_recording, close_recording, clear
+from tracing import trace_calls, getDraws, open_recording, close_recording, clear, getLines
 
 
 class UnitTestGenerator:
@@ -77,7 +77,7 @@ class UnitTestGenerator:
             with open("hypothesis_trace.log", "a") as f:
                 print("=" * 50, file=f)
             open_recording()
-            sys.setprofile(trace_calls) #Todo: try swapping with settrace and track only strat lines
+            sys.settrace(trace_calls) #Todo: try swapping with settrace and track only strat lines
             for name, strat in given_kwargs.items():
                 st = strat._LazyStrategy__wrapped_strategy
                 if isinstance(st, CompositeStrategy):
@@ -93,7 +93,7 @@ class UnitTestGenerator:
                 else:
                     values[name] = ctx.data.draw(st)
                     draws[name] = [values[name]]
-            sys.setprofile(None)
+            sys.settrace(None)
         return values, draws
 
     class _Prefixer(ast.NodeTransformer):
@@ -244,30 +244,37 @@ class UnitTestGenerator:
         given_kwargs = test.get("given_kwargs", {})
         values, draws = self._eval_strategies(given_kwargs, test.get("choices", []))
 
-        if self._PRINT_SOURCE:
-            lines.append('\t"""')
-            for var_name, strat in given_kwargs.items():
-                lines.append(f"\t{var_name}:")
-                st = strat._LazyStrategy__wrapped_strategy  # private? nah
-                if isinstance(st, CompositeStrategy):
-                    df = st.definition
-                    lines.append("STRATEGY CODE:")
-                    lines.append(strip_leading_indent_after_first_line(self._extract_source_code(df)))
-                else:
-                    # For built-in strategies we only show the strategy name
-                    name = repr(strat)
-                    if "(" in name:
-                        name = name.split("(")[0] + "()"
-                    value = values.get(var_name)
-                    lines.append(f"\t{name} -> {value!r}")
-            lines.append('\t"""')
+        # if self._PRINT_SOURCE:
+        #     lines.append('\t"""')
+        #     for var_name, strat in given_kwargs.items():
+        #         lines.append(f"\t{var_name}:")
+        #         st = strat._LazyStrategy__wrapped_strategy  # private? nah
+        #         if isinstance(st, CompositeStrategy):
+        #             df = st.definition
+        #             lines.append("STRATEGY CODE:")
+        #             lines.append(strip_leading_indent_after_first_line(self._extract_source_code(df)))
+        #         else:
+        #             # For built-in strategies we only show the strategy name
+        #             name = repr(strat)
+        #             if "(" in name:
+        #                 name = name.split("(")[0] + "()"
+        #             value = values.get(var_name)
+        #             lines.append(f"\t{name} -> {value!r}")
+        #     lines.append('\t"""')
 
         for var_name, strat in given_kwargs.items():
             st = strat._LazyStrategy__wrapped_strategy  # private? nah
             if isinstance(st, CompositeStrategy):
                 self.writeParams(st.definition, st.args, lines)
                 # lines.extend(self._render_strategy_lines(st.definition, captured_values, var_name))
-                self._render_strategy_lines(st.definition, getDraws(), var_name, lines)
+                l = getLines()
+                from types import FrameType
+                def r(f):
+                    with open(f[0], 'r') as fi:
+                        x = fi.readlines()
+                    return f"{x[f[1] - 1]}"
+                lines.extend(map(lambda x: r(x), l))
+                # self._render_strategy_lines(st.definition, getDraws(), var_name, lines)
             else:
                 lines.append(f"\t{var_name} = {values[var_name]!r}")
 

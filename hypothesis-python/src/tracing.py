@@ -1,77 +1,10 @@
+from types import FrameType
 import linecache
-from typing import Set, List
-
-
-# flag = False
-#
-# def shortenName(name: str) -> str:
-#     """Take only the last 2 subdirectories of a path."""
-#     parts = name.split('\\')
-#     if len(parts) > 3:
-#         return '/'.join(parts[-3:])
-#     return name
-#
-#
-# # Add a flag to track if we're inside do_draw execution
-# inside_do_draw = False
-# inside_custom = False
-# depth = 0
-# custom: Set[str] = {'rb_functional_tree', 'rb_imperative_tree'}
-#
-#
-# def trace_lines(frame, event, arg):
-#     global inside_do_draw, captured_values
-#
-#     # Check if we're returning from do_draw
-#     if event == 'return':
-#         func_name = frame.f_code.co_name
-#         if func_name == "do_draw":
-#             inside_do_draw = False
-#             # Capture the return value of do_draw
-#             captured_values['do_draw_result'] = arg
-#             print(f"Captured do_draw return value: {arg}")
-#         elif inside_do_draw:
-#             # Capture return values of nested calls
-#             captured_values['nested_results'][func_name] = arg
-#             print(f"Captured nested call to {func_name} with return value: {arg}")
-#     # if event == 'return' and frame.f_code.co_name == 'do_draw':
-#     #     inside_do_draw = False
-#     #     print("Finished tracing do_draw calls")
-#
-#     # Print line information as before
-#     code = frame.f_code
-#     filename = frame.f_code.co_filename
-#     lineno = frame.f_lineno
-#     func_name = frame.f_code.co_name
-#     line = linecache.getline(filename, lineno).strip()
-#     print(f"{shortenName(filename)}:{func_name}:{lineno}: {line}")
-#
-#     return trace_lines
-
-
-# def trace_calls(frame: FrameType, event: str, arg: Any):
-#     global inside_do_draw
-#
-#     if event != 'call':
-#         return
-#
-#     func_name = frame.f_code.co_name
-#
-#     # Set flag when entering do_draw
-#     if func_name == "do_draw":
-#         inside_do_draw = True
-#         print("Started tracing do_draw calls")
-#         return trace_lines
-#     # Trace any function called while inside do_draw
-#     elif inside_do_draw:
-#         print(f"Tracing nested call to {func_name}")
-#         return trace_lines
-#
-#     return
+from typing import Set, List, Any
+from copy import deepcopy
 
 
 def myLog(s: str, pre = "-----------------") -> None:
-    pass
     with open("hypothesis_trace.log", "a") as f:
         print(f"{pre}{s}", file=f)
 
@@ -103,9 +36,10 @@ def add_strat(s):
         # myLog(f"Strats is {strats}", "")
 
 def clear():
-    global captured_values
+    global captured_values, lines
     clearStrats()
     captured_values = []
+    lines = []
 
 def getDraws():
     return captured_values
@@ -120,50 +54,44 @@ last = None
 #     'draw_result': None,
 #     'nested_results': {}  # Function name -> return value
 # }
+lines = []
+def getLines():
+    return lines
 
-
-def trace_calls(frame, event, arg):
-    global captured_values, last
+call = None
+def trace_calls(frame: FrameType, event: str, arg: Any):
+    global captured_values, last, call
     # Still print line information if inside_do_draw
-
     func_name = frame.f_code.co_name
+    if call:
+        # myLog(f"Stuff")
+        if event == 'call' and func_name == "draw":
+            myLog(f"Calling {func_name} with args {arg}")
+
+        if event == 'return':
+            if func_name == call:
+                myLog(f"Yayyy: {func_name} with result {arg}")
+                call = None
+        return trace_calls
+    myLog(f"Event {event} in {func_name} with arg {arg}")
+    if event == 'line':
+        global lines
+        if not lines or str(lines[-1][0]) == str(frame.f_code.co_filename):
+            lines.append((frame.f_code.co_filename, frame.f_lineno))
+        myLog(frame)
+        myLog(frame.f_code.co_filename)
     if event == 'call':
-        if func_name == "draw":
-            if not last:
-                captured_values.append(DrawResult(strats[-1]))
-                last = captured_values[-1]
-                myLog("==================Made a new draw")
-            else:
-                myLog("Made a new composite draw")
-                if last.innerBody is None:
-                    last.innerBody = []
-                newOne = DrawResult(strats[-1])
-                last.innerBody.append(newOne)
-                newOne.parent = last
-                last = newOne
-
-        if func_name.startswith("draw_"):
-            myLog("Made a new basic draw")
-            # last.composite = False
+        if func_name in ["booleans", "integers", "dr"]:
+            call = func_name
+        myLog(f"Calling {func_name} with args {arg}")
     if event == 'return':
-        if func_name == "draw":
-            myLog(f"Returned from draw with {arg}")
-            if last.parent:
-                last.parent.result = "<This will swapped out>" #last.innerBody
-            if not last.innerBody:
-                last.result = arg
-            else:
-                last.result = None
-            last = last.parent
-            if last is None:
-                myLog("===================Not composite")
-            myLog(f"Now the list is {"\n".join(map(lambda x: f"{x}", captured_values))}")
-            # myLog(f"Now the strats are {strats}")
-
+        myLog(f"Returning from {func_name} with result {arg}")
+    return trace_calls
 
 draw_log = []
 
 def instrument_hypothesis():
+    return
     from hypothesis.internal.conjecture.data import ConjectureData, Status
     from hypothesis.internal.conjecture.engine import ConjectureRunner
 

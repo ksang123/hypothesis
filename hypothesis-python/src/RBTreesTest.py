@@ -1,4 +1,5 @@
 from hypothesis import given, strategies as st
+import pytest
 # from shitStart import shitStuff
 import shitStart
 import random
@@ -57,8 +58,8 @@ def rb_imperative_tree(draw, max_depth=6, current_depth=0, low=0, high=100, pare
     else:
         return node
 
-@given(rb_imperative_tree())
-def test_is_bst_imperative(tree):
+@given(rb_imperative_tree(), st.integers(min_value=0, max_value=100))
+def test_is_bst_imperative(tree, shit):
     if tree is not None:
         assert not is_bst(tree)
 
@@ -68,3 +69,7 @@ def test_is_bst_functional(tree):
         wrapped = RBTree()
         wrapped.root = tree
         assert is_bst(wrapped)
+
+@given(st.integers(min_value=0, max_value=100))
+def test_simple(shit):
+    assert shit == 9

@@ -14,7 +14,7 @@ value and encodes it as another value, and another that is supposed to reverse t
 This is ripe for testing with Hypothesis because it has a natural completely defined
 specification: Encoding and then decoding should be exactly the same as doing nothing.
 
-Lets look at a concrete example.
+Let's look at a concrete example.
 
 <!--more-->
 
@@ -49,7 +49,7 @@ def decode(lst):
     return q
 ```
 
-We can test this using Hypothesis and py.test as follows:
+We can test this using Hypothesis and pytest as follows:
 
 
 ```python
@@ -70,7 +70,7 @@ fuzzing: The code does not correctly handle the empty string.
 
 
 ```
-Falsifying example: test_decode_inverts_encode(s='')
+Failing test case: test_decode_inverts_encode(s='')
 
 UnboundLocalError: local variable 'character' referenced before assignment
 ```
@@ -86,7 +86,7 @@ if not input_string:
     return []
 ```
 
-The test now passes, which isn't very interesting, so lets break the code. We'll delete
+The test now passes, which isn't very interesting, so let's break the code. We'll delete
 a line from our implementation of encode which resets the count when the character changes:
 
 
@@ -125,7 +125,7 @@ E         + 110
 
 test_encoding.py:35: AssertionError
 ------------------------------------ Hypothesis ------------------------------------
-Falsifying example: test_decode_inverts_encode(s='110')
+Failing test case: test_decode_inverts_encode(s='110')
 
 ```
 

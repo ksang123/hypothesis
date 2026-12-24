@@ -9,12 +9,22 @@ Just tell me how to make a pull request
 ---------------------------------------
 
 1. Make your change and ensure it has adequate tests
-2. Create ``hypothesis-python/RELEASE.rst`` with ``RELEASE_TYPE: patch``
+2. Create ``hypothesis/RELEASE.rst`` with ``RELEASE_TYPE: patch``
    for small bugfixes, or ``minor`` for new features.  See ``RELEASE-sample.rst``
    as an example.
 3. Add yourself to the list in ``AUTHORS.rst`` and open a PR!
 
 For more detail, read on; for even more, continue to the ``guides/`` directory!
+
+---------
+AI Policy
+---------
+
+The Hypothesis maintainers are enthusiastic AI users, and we encourage you to try out a variety of tools and workflows to find out what works in this fast-changing area.
+
+That said, we are still volunteers with limited time and attention, and so we have a practical guideline: every issue, pull request, comment, etc. must come from a human who takes responsibility for that contribution. It's okay to produce them with AI, _if_ you have carefully read all the way through, put your reputation behind it, and clearly mark such content as AI-written.
+
+We do not allow unreviewed or fully-autonomous contributions from anyone outside the maintainers team; if we want something automated we are quite capable of doing that ourselves!
 
 ------------------
 Ways to Contribute
@@ -56,10 +66,12 @@ make changes and install the changed version) you can do this with:
 
   pip install -r requirements/test.in
   pip install -r requirements/tools.in
-  pip install -e hypothesis-python/
+  pip install -e hypothesis/
 
   # You don't need to run the tests, but here's the command:
-  pytest hypothesis-python/tests/cover/
+  pytest hypothesis/tests/cover/
+
+Installing from source requires a Rust toolchain to be installed on your system. You can install it here: https://rust-lang.org/tools/install/.
 
 You may wish to do all of this in a
 `virtualenv <https://docs.python.org/3/library/venv.html>`_. For example:
@@ -112,7 +124,7 @@ or help with some of the tricky details. Don't be afraid to ask for help.
 In order to get merged, a pull request will have to have a green build (naturally) and
 to be approved by a Hypothesis maintainer (and, depending on what it is, possibly specifically
 by DRMacIver).  Most pull requests will also need to `write a changelog entry in
-hypothesis-python/RELEASE.rst <guides/documentation.rst#changelog-entries>`_.
+hypothesis/RELEASE.rst <guides/documentation.rst#changelog-entries>`_.
 
 The review process is the same one that all changes to Hypothesis go through, regardless of
 whether you're an established maintainer or entirely new to the project. It's very much
@@ -167,7 +179,7 @@ All of it will be checked on CI so you don't *have* to run anything locally, but
 find it useful to do so: A full CI run can take up to twenty minutes,
 so running a smaller set of tests locally can be helpful.
 
-The build system should be "fairly" portable, but is currently only known to work on Linux or OS X. It *might* work
+The build system should be "fairly" portable, but is currently only known to work on Linux or macOS. It *might* work
 on a BSD or on Windows with cygwin installed, but it hasn't been tried.  Windows with WSL does work,
 as for Linux, and since OS-specific issues are rare for Hypothesis that's pretty useful.
 If you try it and find it doesn't work, please do submit patches to fix that.
@@ -222,7 +234,7 @@ See the ``tox`` docs and ``pytest`` docs for more information:
 Test Layout
 ^^^^^^^^^^^
 
-See ``hypothesis-python/tests/README.rst``
+See ``hypothesis/tests/README.rst``
 
 ^^^^^^^^^^^^^^^^
 Useful Arguments
@@ -240,5 +252,3 @@ Some useful arguments to pytest include:
   e.g. ``-k'foo and not bar'`` will run anything containing foo that doesn't
   also contain bar.  `More information on how to select tests to run can be found
   in the pytest documentation <https://docs.pytest.org/en/latest/usage.html#specifying-tests-selecting-tests>`__.
-
-

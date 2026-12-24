@@ -33,7 +33,7 @@ Anyway, this creates an *excellent* use case for property based testing, because
 to always return the same answer, you can test that: Just call both functions with the same data and assert
 that their answer is the same.
 
-Lets look at this in the fancy algorithm case. Suppose we implemented [merge sort](
+Let's look at this in the fancy algorithm case. Suppose we implemented [merge sort](
 https://en.wikipedia.org/wiki/Merge_sort):
 
 ```python
@@ -75,7 +75,7 @@ def bubble_sort(ls):
     return ls
 ```
 
-These *should* always give the same answer,  so lets test that:
+These *should* always give the same answer,  so let's test that:
 
 ```python
 @given(lists(integers()))
@@ -95,7 +95,7 @@ E         Use -v to get the full diff
 
 foo.py:43: AssertionError
 ----- Hypothesis -----
-Falsifying example: test_bubble_sorting_is_same_as_merge_sorting(ls=[0, 0])
+Failing test case: test_bubble_sorting_is_same_as_merge_sorting(ls=[0, 0])
 ```
 
 What's happened is that we messed up our implementation of merge\_sorted\_lists, because we forgot
@@ -124,4 +124,4 @@ This technique combines especially well with
 [Hypothesis's stateful testing](../rule-based-stateful-testing/), because
 you can use it to then test different implementations of complex APIs. For example, Hypothesis uses this
 property together with stateful testing to [verify that the different implementations of its example database
-behave identically](https://github.com/HypothesisWorks/hypothesis/blob/master/hypothesis-python/tests/nocover/test_database_agreement.py).
+behave identically](https://github.com/HypothesisWorks/hypothesis/blob/master/hypothesis/tests/nocover/test_database_agreement.py).

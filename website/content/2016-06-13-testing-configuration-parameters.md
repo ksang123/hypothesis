@@ -27,7 +27,7 @@ application.
 
 This means that they are relatively easy to test with property-based
 testing. You take an existing test - either one that is already using
-Hypothesis or a normal example based test test - and you vary some
+Hypothesis or a normal example based test - and you vary some
 configuration parameters and make sure the test still passes.
 
 This turns out to be remarkably effective. Here's an example where I
@@ -126,14 +126,14 @@ In both cases, a password would no longer validate against itself:
 
 
 ```
-Falsifying example: test_a_password_verifies(
+Failing test case: test_a_password_verifies(
     password='', time_cost=1, parallelism=1, memory_cost=8, hash_len=4,
     salt_len=8,
 )
 ```
 
 ```
-Falsifying example: test_a_password_verifies(
+Failing test case: test_a_password_verifies(
     password='', time_cost=1, parallelism=1, memory_cost=8,
     hash_len=513, salt_len=8
 )

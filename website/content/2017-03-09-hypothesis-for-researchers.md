@@ -62,7 +62,7 @@ def test_sort_is_idempotent(ls):
     assert sorted(sort1) == sort1
 ```
 
-This exposes a normal function which can be picked up by a standard runner such as py.test. You can also just call it
+This exposes a normal function which can be picked up by a standard runner such as pytest. You can also just call it
 directly:
 
 ```python
@@ -99,7 +99,7 @@ Then on running we would see the following output:
 
   ---- Hypothesis ----
 
-  Falsifying example: test_sort_is_idempotent(ls=[0, 1])
+  Failing test case: test_sort_is_idempotent(ls=[0, 1])
 ```
 
 Hypothesis probably started with a much more complicated example (the test fails for essentially any list with more
@@ -108,7 +108,7 @@ than one element) and then successfully reduced it to the simplest possible exam
 Importantly, when the test is rerun, Hypothesis will start from the falsifying example it found last time rather than
 trying to generate and shrink a new one from scratch. In this particular case that doesn't matter very much - the
 example is found very quickly and it always finds the same one - but for more complex and slower tests this is an
-vital part of the development work flow: It means that tests run much faster and don't stop failing until
+vital part of the development workflow: It means that tests run much faster and don't stop failing until
 the bug is actually fixed.
 
 Tests can also draw more data as they execute:
@@ -135,7 +135,7 @@ This fails because we've forgotten than `i` may be zero, and also about Python's
 
   ---- Hypothesis ----
 
-  Falsifying example: test_sort_is_idempotent(ls=[0, 1], data=data(...))
+  Failing test case: test_sort_is_idempotent(ls=[0, 1], data=data(...))
   Draw 1: 0
 ```
 

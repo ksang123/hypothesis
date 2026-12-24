@@ -1,90 +1,102 @@
 [tool.ruff]
-line-length = 125
-target-version = "py38"
+line-length = 88
+target-version = "py311"
+
+[tool.ruff.per-file-target-version]
+"test_typealias_py312.py" = "py312"
 
 [tool.ruff.lint]
 select = [
-  "ASYNC",  # flake8-async
-  "B",      # flake8-bugbear
-  "C4",     # flake8-comprehensions
-  "COM",    # flake8-commas
-  "DJ",     # flake8-django
-  "E",      # pycodestyle
-  "F",      # Pyflakes
-  "FBT",    # flake8-boolean-trap
-  "FLY",    # flynt
-  "G",      # flake8-logging-format
-  "INT",    # flake8-gettext
-  "ISC",    # flake8-implicit-str-concat
-  "NPY",    # NumPy-specific rules
-  "PD",     # pandas-vet
-  "PIE",    # flake8-pie
-  "PLE",    # Pylint errors
-  "PT",     # flake8-pytest-style
-  "RET504", # flake8-return
-  "RSE",    # flake8-raise
-  "SIM",    # flake8-simplify
-  "T10",    # flake8-debugger
-  "TID",    # flake8-tidy-imports
-  "UP",     # pyupgrade
-  "W",      # pycodestyle
-  "YTT",    # flake8-2020
-  "RUF",    # Ruff-specific rules
+    "ASYNC",  # flake8-async
+    "B",      # flake8-bugbear
+    "C4",     # flake8-comprehensions
+    "COM",    # flake8-commas
+    "DJ",     # flake8-django
+    "E",      # pycodestyle
+    "F",      # Pyflakes
+    "FBT",    # flake8-boolean-trap
+    "FLY",    # flynt
+    "G",      # flake8-logging-format
+    "INT",    # flake8-gettext
+    "ISC",    # flake8-implicit-str-concat
+    "NPY",    # NumPy-specific rules
+    "PD",     # pandas-vet
+    "PIE",    # flake8-pie
+    "PLE",    # Pylint errors
+    "PT",     # flake8-pytest-style
+    "RET504", # flake8-return
+    "RSE",    # flake8-raise
+    "SIM",    # flake8-simplify
+    "T10",    # flake8-debugger
+    "T20",    # flake8-print
+    "TID",    # flake8-tidy-imports
+    "UP",     # pyupgrade
+    "W",      # pycodestyle
+    "YTT",    # flake8-2020
+    "RUF",    # Ruff-specific rules
 ]
 ignore = [
-  "B008",
-  "B018",
-  "C408",
-  "C420",
-  "COM812",
-  "DJ007",
-  "DJ008",
-  "E721",
-  "E731",
-  "E741",
-  "FBT003",
-  "PD011",
-  "PD901",
-  "PIE790",  # See https://github.com/astral-sh/ruff/issues/10538
-  "PT001",
-  "PT003",
-  "PT006",
-  "PT007",
-  "PT009",
-  "PT011",
-  "PT012",
-  "PT013",
-  "PT017",
-  "PT019",
-  "PT023",
-  "PT027",
-  "RUF001",  # don't break our tests by rewriting confusables
-  "RUF005",
-  "RUF017",
-  "SIM102",
-  "SIM105",
-  "SIM108",
-  "SIM114",
-  "SIM117",
-  "SIM300",
-  "SIM905",
-  "UP031",
-  "UP037",
+    "B008",
+    "B018",
+    "C408",
+    "C420",
+    "COM812",
+    "DJ007",
+    "DJ008",
+    # "line too long". ruff uses tool.ruff.line-length both for this rule, and for `ruff format`.
+    # We want ruff format to match black's 88 line length, so we set tool.ruff.line-length = 88. But
+    # this is a formatter suggestion, not a rule, so we also disable the E501 lint.
+    "E501",
+    "E721",
+    "E731",
+    "E741",
+    "FBT001",
+    "FBT003",
+    "PD011",
+    "PIE790",  # See https://github.com/astral-sh/ruff/issues/10538
+    "PT001",
+    "PT003",
+    "PT006",
+    "PT007",
+    "PT009",
+    "PT011",
+    "PT012",
+    "PT013",
+    "PT015",
+    "PT017",
+    "PT019",
+    "PT023",
+    "PT027",
+    "PT031",
+    "RUF001",  # don't break our tests by rewriting confusables
+    "RUF005",
+    "RUF017",
+    "RUF028",  # we use fmt: off for black as well as ruff, with differing semantics
+    "SIM102",
+    "SIM105",
+    "SIM108",
+    "SIM114",
+    "SIM300",
+    "SIM905",
+    "UP017",
 ]
 
 [tool.ruff.lint.per-file-ignores]
-"hypothesis-python/src/hypothesis/core.py" = ["B030", "B904", "FBT001"]
-"hypothesis-python/src/hypothesis/internal/compat.py" = ["F401"]
-"hypothesis-python/src/hypothesis/internal/conjecture/data.py" = ["FBT001"]
-"hypothesis-python/src/hypothesis/internal/conjecture/datatree.py" = ["FBT001"]
-"hypothesis-python/tests/nocover/test_imports.py" = ["F403", "F405"]
-"hypothesis-python/tests/numpy/test_randomness.py" = ["NPY002"]
-"hypothesis-python/src/hypothesis/internal/conjecture/*" = ["B023"]
-"hypothesis-python/tests/conjecture/test_data_tree.py" = ["B023"]
-"hypothesis-python/tests/conjecture/test_test_data.py" = ["FBT001"]
+"!hypothesis/src/**" = ["T20"]
+"hypothesis/src/hypothesis/extra/cli.py" = ["T20"]
+"hypothesis/src/hypothesis/extra/hypofuzz/**" = ["T20"]
+"hypothesis/src/hypothesis/reporting.py" = ["T20"]
+"hypothesis/src/hypothesis/core.py" = ["B030", "B904"]
+"hypothesis/src/hypothesis/internal/compat.py" = ["F401"]
+# these tests assert on the exact branches taken through their source code
+"hypothesis/tests/cover/test_branch_shapes.py" = ["B018", "E701", "RET504", "RUF100"]
+"hypothesis/tests/nocover/test_imports.py" = ["F403", "F405"]
+"hypothesis/tests/numpy/test_randomness.py" = ["NPY002"]
+"hypothesis/src/hypothesis/internal/conjecture/*" = ["B023"]
+"hypothesis/tests/conjecture/test_data_tree.py" = ["B023"]
 
 [tool.mypy]
-python_version = "3.10"
+python_version = "3.14"
 platform = "linux"
 
 allow_redefinition = true
@@ -103,3 +115,58 @@ warn_unused_configs = true
 warn_redundant_casts = true
 
 disable_error_code = "annotation-unchecked"
+
+[tool.pyrefly]
+search-path = ["hypothesis/src"]
+
+[tool.pyrefly.coverage]
+includes = ["hypothesis/src/hypothesis"]
+# undocumented modules not part of the public API
+excludes = [
+    "hypothesis/src/hypothesis/configuration.py",
+    "hypothesis/src/hypothesis/control.py",
+    "hypothesis/src/hypothesis/core.py",
+    "hypothesis/src/hypothesis/entry_points.py",
+    "hypothesis/src/hypothesis/extra/cli.py",
+    # the public API of hypofuzz is all in its __init__.py and detection.py
+    "hypothesis/src/hypothesis/extra/hypofuzz/bayes.py",
+    "hypothesis/src/hypothesis/extra/hypofuzz/collection.py",
+    "hypothesis/src/hypothesis/extra/hypofuzz/corpus.py",
+    "hypothesis/src/hypothesis/extra/hypofuzz/coverage.py",
+    "hypothesis/src/hypothesis/extra/hypofuzz/dashboard/**",
+    "hypothesis/src/hypothesis/extra/hypofuzz/database/**",
+    "hypothesis/src/hypothesis/extra/hypofuzz/entrypoint.py",
+    "hypothesis/src/hypothesis/extra/hypofuzz/hypofuzz.py",
+    "hypothesis/src/hypothesis/extra/hypofuzz/provider.py",
+    "hypothesis/src/hypothesis/extra/hypofuzz/utils.py",
+    "hypothesis/src/hypothesis/extra/pandas/impl.py",
+    "hypothesis/src/hypothesis/internal/**",
+    "hypothesis/src/hypothesis/reporting.py",
+    "hypothesis/src/hypothesis/statistics.py",
+    "hypothesis/src/hypothesis/utils/**",
+    "hypothesis/src/hypothesis/vendor/**",
+]
+
+# pytest 9 added support for [tool.pytest], which we should move to when pytest 9
+# is the oldest one we support.
+[tool.pytest.ini_options]
+# -rfEX :: Print a summary of failures, errors, and xpasses (xfails that pass).
+addopts = "-rfEX --strict-markers --tb=native -p pytester -p no:legacypath --runpytest=subprocess --durations=20 --durations-min=1.0"
+xfail_strict = true
+filterwarnings = [
+    "error",
+    # https://github.com/pandas-dev/pandas/issues/41199
+    "default:Creating a LegacyVersion has been deprecated and will be removed in the next major release:DeprecationWarning",
+    "default:distutils Version classes are deprecated\\. Use packaging\\.version instead:DeprecationWarning",
+    # https://github.com/pandas-dev/pandas/issues/32056 (?)
+    "default:numpy\\.ufunc size changed, may indicate binary incompatibility\\. Expected 216 from C header, got 232 from PyObject:RuntimeWarning",
+    # https://github.com/pandas-dev/pandas/issues/34848
+    "default:`np\\.bool` is a deprecated alias for the builtin `bool`:DeprecationWarning",
+    "default:`np\\.complex` is a deprecated alias for the builtin `complex`:DeprecationWarning",
+    "default:`np\\.object` is a deprecated alias for the builtin `object`:DeprecationWarning",
+    # pytest-cov can't see into subprocesses; we'll see <100% covered if this is an issue
+    "ignore:Module hypothesis.* was previously imported, but not measured",
+    "ignore:CrosshairPrimitiveProvider.realize does not have the for_failure parameter",
+    # helpers like minimal() are derandomized, and we still want to run our tests with a seed
+    "ignore:The --hypothesis-seed=.* option has no effect on this test",
+]

@@ -14,7 +14,7 @@ import shlex
 import subprocess
 import sys
 
-from hypothesistooling import ROOT
+from hypothesistooling.git import ROOT
 
 
 def print_command(command, args):
@@ -64,6 +64,7 @@ def tool_path(name):
 
 
 def pip_tool(name, *args, **kwargs):
+    args = [str(arg) for arg in args]
     print_command(name, args)
     r = subprocess.call([tool_path(name), *args], **kwargs)
 

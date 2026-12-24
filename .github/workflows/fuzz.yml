@@ -15,20 +15,28 @@ on:
   # pull_request:
   #   branches: [ master ]
 
+permissions:
+  contents: read
+  # dawidd6/action-download-artifact requires actions: read to download
+  # artifacts from previous runs
+  actions: read
+
 jobs:
   fuzz:
+    if: github.repository == 'HypothesisWorks/hypothesis' || github.event_name == 'workflow_dispatch'
     # Keep all of this stuff synced with the setup in main.yml for CI
     runs-on: ubuntu-latest
     steps:
-    - uses: actions/checkout@v3
+    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       with:
         fetch-depth: 0
-    - name: Set up Python 3.10
-      uses: actions/setup-python@v4
+        persist-credentials: false
+    - name: Set up Python 3.14
+      uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
       with:
-        python-version: "3.10.9"
+        python-version: "3.14.2"
     - name: Restore cache
-      uses: actions/cache@v3
+      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: |
           ~/.cache
@@ -47,7 +55,7 @@ jobs:
     # we want to multiplex across and that would be annoying to manage.
     # TODO: revisit this later; a redis-like service would be so much nicer.
     - name: Download example database
-      uses: dawidd6/action-download-artifact@v9
+      uses: dawidd6/action-download-artifact@a92c7ae74cf1df8810783758581e485ac3aaa309 # v28
       with:
         name: hypothesis-example-db
         path: .hypothesis/examples
@@ -58,7 +66,7 @@ jobs:
       run: |
         pip install --upgrade setuptools pip wheel
         pip install -r requirements/fuzzing.txt
-        pip install hypothesis-python/[all]
+        pip install hypothesis/[all]
 
     - name: Run hypofuzz session
       continue-on-error: true
@@ -68,12 +76,12 @@ jobs:
       # the --no-dashboard option because that also disables .patch writing.
       run: |
         timeout --preserve-status 5.5h \
-          hypothesis fuzz -- hypothesis-python/tests/ \
-            --ignore=hypothesis-python/tests/quality/ \
-            --ignore=hypothesis-python/tests/ghostwriter/
+          hypothesis fuzz -- hypothesis/tests/ \
+            --ignore=hypothesis/tests/quality/ \
+            --ignore=hypothesis/tests/ghostwriter/
 
     - name: Upload patch files with covering and failing `@example()`s
-      uses: actions/upload-artifact@v3
+      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
       if: always()
       with:
         name: explicit-example-patches
@@ -83,7 +91,7 @@ jobs:
     # Note that we can also pull it down to use locally via
     # https://hypothesis.readthedocs.io/en/latest/database.html#hypothesis.database.GitHubArtifactDatabase
     - name: Upload example database
-      uses: actions/upload-artifact@v3
+      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
       if: always()
       with:
         name: hypothesis-example-db

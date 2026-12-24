@@ -12,6 +12,9 @@ on:
     branches: [ master ]
   workflow_dispatch:
 
+permissions:
+  contents: read
+
 # Cancel in-progress PR builds if another commit is pushed.
 # On non-PR builds, fall back to the globally-unique run_id and don't cancel.
 concurrency:
@@ -19,23 +22,81 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  test:
+  basic:
     runs-on: ubuntu-latest
     strategy:
       matrix:
         task:
+          - tox-cover
+          - tox-nocover
+          - tox-rest
           - check-whole-repo-tests
+          - check-types-hypothesis
+          - check-type-coverage
           - lint
           - check-format
+      fail-fast: false
+    env:
+      PYTHON_VERSION: "3.14"
+      # These jobs all run on 3.14, where coverage.py uses sys.monitoring and so
+      # costs us very little.  Tasks which don't use tox just won't measure any.
+      COVERAGE_PROCESS_START: ${{ github.workspace }}/hypothesis/pyproject.toml
+      COVERAGE_FILE: ${{ github.workspace }}/hypothesis/.coverage
+      ALLOWED_MAJOR_VERSION: ${{ vars.ALLOWED_MAJOR_VERSION }}
+    steps:
+    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      with:
+        fetch-depth: 0
+        persist-credentials: false
+    - name: "Install base for Python ${{ env.PYTHON_VERSION }}"
+      uses: $/.github/actions/install-base
+      with:
+        python-version: ${{ env.PYTHON_VERSION }}
+        task: ${{ matrix.task }}
+    - name: Install tox
+      if: ${{ startsWith(matrix.task, 'tox-') }}
+      run: |
+        pip install --upgrade setuptools pip wheel
+        pip install tox
+    - name: Run tests
+      run: |
+        export TASK=${{ matrix.task }}
+        if [[ $TASK == tox-* ]]; then
+           TOX_TASK="${TASK#tox-}"
+           cd hypothesis
+           tox -e $TOX_TASK
+        else
+          ./build.sh
+        fi
+    - name: Upload any coverage data
+      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      if: ${{ always() }}
+      with:
+        name: coverage-data-${{ matrix.task }}
+        include-hidden-files: true
+        # only some of the jobs in this matrix produce coverage output.
+        if-no-files-found: ignore
+        path: hypothesis/.coverage*
+
+  req:
+    needs: [basic]
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        task:
+          - check-documentation
+          - check-types-api
           - check-coverage
           - check-conjecture-coverage
-          - check-py39-cover
-          - check-pypy39-cover
-          - check-py310-cover
-          - check-py310-nocover
-          - check-py310-niche
-          - check-pypy310-cover
-          # - check-py310-pyjion  # see notes in tox.ini
+          - check-snapshots
+          # one for each way that HypoFuzz collects coverage
+          - check-py311-hypofuzz
+          - check-py313-hypofuzz
+          # these tests also collect coverage on 3.14; see the run step below.
+          - check-py314-hypofuzz
+          - check-py315-hypofuzz
+          - check-py311-oldestfuzz
+          - check-release-smoke
           - check-py311-cover
           - check-py311-nocover
           - check-py311-niche
@@ -43,45 +104,88 @@ jobs:
           - check-py312-cover
           - check-py312-nocover
           - check-py312-niche
+          - check-pypy312-cover
           - check-py313-cover
           - check-py313-nocover
           - check-py313-niche
-          - check-py313t-cover
-          - check-py313t-nocover
-          - check-py313t-niche
-          # - check-py314-cover
-          # - check-py314-nocover
-          # - check-py314-niche
-          # - check-py314t-cover
-          # - check-py314t-nocover
-          # - check-py314t-niche
+          # niche tests also collect coverage on 3.14; see the run step below.
+          - check-py314-niche
+          - check-py315-cover
+          - check-py315-nocover
+          - check-py315t-cover
+          - check-py315t-nocover
           - check-quality
-          ## Skip all the (inactive/old) Rust and Ruby tests pending fixes
-          # - lint-ruby
-          # - check-ruby-tests
-          # - check-rust-in-ruby-format
-          # - lint-rust-in-ruby
-          # - audit-rust-in-ruby
-          # - check-conjecture-rust-format
-          # - check-rust-tests
-          # - audit-conjecture-rust
-          # - lint-conjecture-rust
-          - check-py39-nose
-          - check-py39-pytest46
-          - check-py39-pytest54
-          - check-pytest62
+          - check-pytest9
+          - check-pytest84
+          - check-pytest74
+          - check-py311-pytest62
+          - check-django60
+          - check-py313-pandas22
+          - check-py312-pandas21
+          - check-py311-pandas20
+          - check-py311-pandas15
+          - check-abi3
+          - check-abi3t
+          - check-rust-tests
+      fail-fast: false
+    env:
+      PYTHON_VERSION: "3.14"
+    steps:
+    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      with:
+        fetch-depth: 0
+        persist-credentials: false
+    - name: "Install base for Python ${{ env.PYTHON_VERSION }}"
+      uses: $/.github/actions/install-base
+      with:
+        python-version: ${{ env.PYTHON_VERSION }}
+        task: ${{ matrix.task }}
+    - name: Run tests
+      run: |
+        export TASK=${{ matrix.task }}
+        if [[ $TASK == check-py314-niche || $TASK == check-py314-hypofuzz ]]; then
+          # Collect (sys.monitoring-based) coverage from these jobs too.
+          export COVERAGE_PROCESS_START=${{ github.workspace }}/hypothesis/pyproject.toml
+          export COVERAGE_FILE=${{ github.workspace }}/hypothesis/.coverage
+        fi
+        if [[ $TASK == check-crosshair-custom-* ]]; then
+          GROUP="${TASK#check-crosshair-custom-}"
+          ./build.sh check-crosshair-custom -- -n auto $(cd hypothesis && echo tests/$GROUP | xargs -n1 echo | grep -Ev "_py312|_py314" | xargs)
+        else
+          ./build.sh
+        fi
+    - name: Upload coverage data
+      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      # Invoke the magic `always` function to run on both success and failure.
+      # check-django60, check-py314-niche and check-py314-hypofuzz also collect
+      # coverage; see [testenv:django] in tox.ini and the run step above.
+      if: ${{ always() && (endsWith(matrix.task, '-coverage') || matrix.task == 'check-django60' || matrix.task == 'check-py314-niche' || matrix.task == 'check-py314-hypofuzz') }}
+      with:
+        name: coverage-data-${{ matrix.task }}
+        include-hidden-files: true
+        path: |
+          hypothesis/.coverage*
+          hypothesis/branch-check*
+
+  nonreq:
+    needs: [basic]
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        task:
+          - check-py314-cover
+          - check-py314-nocover
+          - check-py314t-cover
+          - check-py314t-nocover
+          - check-py314t-niche
+          # 3.15 niche is waiting on scipy and lark to support 3.15
+          # - check-py315-niche
+          # - check-py315t-niche
+          - check-py316-cover
+          - check-py316-nocover
+          - check-py316t-cover
+          - check-py316t-nocover
           - check-django52
-          - check-django51
-          - check-django42
-          - check-pandas22
-          - check-pandas21
-          - check-pandas20
-          - check-pandas15
-          - check-pandas14
-          - check-pandas13
-          ## FIXME: actions update means Python builds without eg _bz2, which was required
-          # - check-py39-pandas12
-          # - check-py39-pandas11
           ## `-cover` is too slow under crosshair; use a custom split
           - check-crosshair-custom-cover/test_[a-d]*
           - check-crosshair-custom-cover/test_[e-i]*
@@ -93,220 +197,185 @@ jobs:
           - check-crosshair-custom-nocover/test_[j-r]*
           - check-crosshair-custom-nocover/test_[s-z]*
           # - check-crosshair-niche
-          - check-py39-oldestnumpy
+          - check-threading
+          - check-py311-oldestnumpy
           - check-numpy-nightly
       fail-fast: false
+    env:
+      PYTHON_VERSION: "3.14"
     steps:
-    - uses: actions/checkout@v3
+    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       with:
         fetch-depth: 0
-    - name: Set up Python 3.10
-      uses: actions/setup-python@v4
+        persist-credentials: false
+    - name: "Install base for Python ${{ env.PYTHON_VERSION }}"
+      uses: $/.github/actions/install-base
       with:
-        python-version: "3.10"
-    - name: Restore cache
-      uses: actions/cache@v3
-      with:
-        path: |
-          ~/.cache
-          ~/wheelhouse
-          ~/.local
-          vendor/bundle
-          .tox/
-        key: deps-${{ runner.os }}-${{ hashFiles('requirements/*.txt') }}-${{ matrix.task }}
-        restore-keys: |
-          deps-${{ runner.os }}-${{ hashFiles('requirements/*.txt') }}
-          deps-${{ runner.os }}
-    - name: Install dotnet6 for Pyjion
-      if: ${{ endsWith(matrix.task, '-pyjion') }}
-      run: |
-        wget https://packages.microsoft.com/config/ubuntu/21.04/packages-microsoft-prod.deb -O packages-microsoft-prod.deb
-        sudo dpkg -i packages-microsoft-prod.deb
-        rm packages-microsoft-prod.deb
-        sudo apt-get update
-        sudo apt-get install -y apt-transport-https && \
-          sudo apt-get update && \
-          sudo apt-get install -y dotnet-sdk-6.0
+        python-version: ${{ env.PYTHON_VERSION }}
+        task: ${{ matrix.task }}
     - name: Run tests
       run: |
         export TASK=${{ matrix.task }}
         if [[ $TASK == check-crosshair-custom-* ]]; then
           GROUP="${TASK#check-crosshair-custom-}"
-          ./build.sh check-crosshair-custom -- -n auto $(cd hypothesis-python && echo tests/$GROUP | xargs -n1 echo | grep -v "_py312" | xargs)
+          ./build.sh check-crosshair-custom -- -n auto $(cd hypothesis && echo tests/$GROUP | xargs -n1 echo | grep -Ev "_py312|_py314" | xargs)
         else
           ./build.sh
         fi
-    - name: Upload coverage data
-      uses: actions/upload-artifact@v4
-      # Invoke the magic `always` function to run on both success and failure.
-      if: ${{ always() && endsWith(matrix.task, '-coverage') }}
-      with:
-        name: ${{ matrix.task }}-data
-        path: |
-          hypothesis-python/.coverage*
-          !hypothesis-python/.coveragerc
-          hypothesis-python/branch-check*
 
-  test-win:
-    runs-on: windows-latest
+  cross:
+    needs: [basic]
     strategy:
       matrix:
-        python:
-          - version: "3.11"
-          - version: "3.11"
-            architecture: "x86"
-        whichtests:
+        os:
+          - windows-latest
+          - macos-latest
+        python-version:
+          - "3.11"
+          - "3.14"
+        python-architecture:
+          - null
+          - "x86"
+        task:
+          - cover
           - nocover
-          - cover+rest
+          - rest
+          - alt-nocover
+          - alt-rest
+        exclude:
+          - { os: macos-latest, python-architecture: "x86" }
+          - { python-version: "3.14", python-architecture: "x86" }
+          - { python-version: "3.11", task: nocover }
+          - { python-version: "3.11", task: rest }
+          - { python-version: "3.14", task: alt-nocover }
+          - { python-version: "3.14", task: alt-rest }
       fail-fast: false
+    runs-on: ${{ matrix.os }}
+    env:
+      # Override default from tox.ini
+      PYTHONWARNDEFAULTENCODING: ""
     steps:
-    - uses: actions/checkout@v3
+    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       with:
         fetch-depth: 0
-    - name: Set up Python ${{ matrix.python.version }} ${{ matrix.python.architecture }}
-      uses: actions/setup-python@v4
+        persist-credentials: false
+    - name: "Install base for Python ${{ matrix.python-version }} ${{ matrix.python-architecture }}"
+      uses: $/.github/actions/install-base
       with:
-        python-version: ${{ matrix.python.version }}
-        architecture: ${{ matrix.python.architecture }}
-    - name: Restore cache
-      uses: actions/cache@v3
-      with:
-        path: |
-          ~\appdata\local\pip\cache
-          vendor\bundle
-          .tox
-        key: deps-${{ runner.os }}-${{ matrix.python.architecture }}-${{ hashFiles('requirements/*.txt') }}-${{ matrix.python.version }}
-        restore-keys: |
-          deps-${{ runner.os }}-${{ matrix.python.architecture }}-${{ hashFiles('requirements/*.txt') }}
-          deps-${{ runner.os }}-${{ matrix.python.architecture }}
-    - name: Use old pandas on win32
-      if: matrix.python.architecture
-      # See https://github.com/pandas-dev/pandas/issues/54979
-      run: |
-        (Get-Content .\requirements\coverage.txt) -replace 'numpy==[0-9.]+', 'numpy==1.26.4' | Out-File .\requirements\coverage.txt
-        (Get-Content .\requirements\coverage.txt) -replace 'pandas==[0-9.]+', 'pandas==2.0.3' | Out-File .\requirements\coverage.txt
-        (Get-Content .\requirements\coverage.txt) -replace 'pyarrow==[0-9.]+', '# omitted' | Out-File .\requirements\coverage.txt
-    - name: Install dependencies
+        python-version: ${{ matrix.python-version }}
+        python-architecture: ${{ matrix.python-architecture }}
+        task: ${{ matrix.task }}
+    - name: Install tox
       run: |
         pip install --upgrade setuptools pip wheel
-        pip install -r requirements/coverage.txt
-        pip install -r requirements/crosshair.txt
-        pip install hypothesis-python/
+        pip install tox
     - name: Run tests
-      run: python -m pytest --numprocesses auto ${{ matrix.whichtests == 'nocover' && 'hypothesis-python/tests/nocover' || 'hypothesis-python/tests/ --ignore=hypothesis-python/tests/nocover/ --ignore=hypothesis-python/tests/quality/ --ignore=hypothesis-python/tests/ghostwriter/ --ignore=hypothesis-python/tests/patching/' }}
+      working-directory: ./hypothesis
+      run: |
+        tox -e ${{ matrix.task }}
 
-  test-osx:
-    runs-on: macos-latest
-    strategy:
-      matrix:
-        task:
-          - check-py310-cover
-          - check-py310-nocover
-          - check-py310-niche
-          - check-py311-cover
-      fail-fast: false
-    steps:
-    - uses: actions/checkout@v3
-      with:
-        fetch-depth: 0
-    - name: Set up Python 3.10
-      uses: actions/setup-python@v4
-      with:
-        python-version: "3.10"
-    - name: Restore cache
-      uses: actions/cache@v3
-      with:
-        path: |
-          ~/.cache
-          ~/Library/Caches/pip
-          .tox/
-        key: deps-${{ runner.os }}-${{ hashFiles('requirements/*.txt') }}-${{ matrix.task }}
-    - name: Run tests
-      run: TASK=${{ matrix.task }} ./build.sh
-
-  # See https://pyodide.org/en/stable/usage/building-and-testing-packages.html
-  # and https://github.com/numpy/numpy/blob/9a650391651c8486d8cb8b27b0e75aed5d36033e/.github/workflows/emscripten.yml
   test-pyodide:
+    needs: [basic]
     runs-on: ubuntu-latest
     env:
       NODE_VERSION: 22
-      # Note that the versions below are updated by `update_pyodide_versions()` in our weekly cronjob.
-      # The versions of pyodide-build and the Pyodide runtime may differ.
-      PYODIDE_VERSION: 0.27.5
-      PYODIDE_BUILD_VERSION: 0.30.0
-      PYTHON_VERSION: 3.12.7
+      PYTHON_VERSION: "3.14"
     steps:
-      - uses: actions/checkout@v3
-        with:
-          fetch-depth: 0
-      - name: Set up Python
-        uses: actions/setup-python@v4
-        with:
-          python-version: ${{ env.PYTHON_VERSION }}
-      - name: Set up Node
-        uses: actions/setup-node@b39b52d1213e96004bfcb1c61a8a6fa8ab84f3e8 # v4.0.1
-        with:
-          node-version: ${{ env.NODE_VERSION }}
-      - name: Install pyodide-build and Pyodide cross-build environment
-        run: |
-          pip install pyodide-build==$PYODIDE_BUILD_VERSION
-          pyodide xbuildenv install $PYODIDE_VERSION
-      - name: Set up Pyodide venv and install dependencies
-        run: |
-          pip install --upgrade setuptools pip wheel build
-          python -m build --wheel hypothesis-python --outdir dist/
-          pip download --dest=dist/ hypothesis-python/ pytest tzdata  # fetch all the wheels
-
-          rm dist/packaging-*.whl  # fails with `invalid metadata entry 'name'`
-
-          pyodide venv .venv-pyodide
-          source .venv-pyodide/bin/activate
-          pip install dist/*.whl
-      - name: Run tests
-        run: |
-          source .venv-pyodide/bin/activate
-          # pyodide can't run multiple processes internally, so parallelize explicitly over
-          # discovered test files instead (20 at a time)
-          TEST_FILES=$(ls hypothesis-python/tests/cover/test*.py)
-          echo "test files: $TEST_FILES"
-          parallel --max-procs 100% --max-args 20 --keep-order --line-buffer \
-            python -m pytest -p no:cacheprovider <<< $TEST_FILES
-
-  deploy:
-    if: "github.event_name == 'push' && github.repository == 'HypothesisWorks/hypothesis'"
-    runs-on: ubuntu-latest
-    needs: [test, test-win, test-osx]
-    strategy:
-      matrix:
-        task:
-          - deploy
-      fail-fast: false
-    steps:
-    - uses: actions/checkout@v3
+    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       with:
         fetch-depth: 0
-        token: ${{ secrets.GH_TOKEN }}
-    - name: Set up Python 3.10
-      uses: actions/setup-python@v4
+        persist-credentials: false
+    - name: "Install base for Python ${{ env.PYTHON_VERSION }}"
+      uses: $/.github/actions/install-base
       with:
-        python-version: "3.10"
-    - name: Restore cache
-      uses: actions/cache@v3
+        python-version: ${{ env.PYTHON_VERSION }}
+        task: check-pyodide
+    - name: Set up Node
+      uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
       with:
-        path: |
-          ~/.cache
-          ~/wheelhouse
-          ~/.local
-          vendor/bundle
-        key: deps-${{ runner.os }}-${{ hashFiles('requirements/*.txt') }}-${{ matrix.task }}
-        restore-keys: |
-          deps-${{ runner.os }}-${{ hashFiles('requirements/*.txt') }}
-          deps-${{ runner.os }}
-    - name: Deploy package
-      env:
-        GH_TOKEN: ${{ secrets.GH_TOKEN }}
-        TWINE_PASSWORD: ${{ secrets.PYPI_TOKEN }}
-        GEM_HOST_API_KEY: ${{ secrets.RUBYGEMS_TOKEN }}
-        CARGO_REGISTRY_TOKEN: ${{ secrets.CARGO_REGISTRY_TOKEN }}
-      run: |
-        TASK=${{ matrix.task }} ./build.sh
+        node-version: ${{ env.NODE_VERSION }}
+    - name: Run tests
+      run: ./build.sh check-pyodide
+
+  frontend:
+    needs: [basic]
+    runs-on: ubuntu-latest
+    env:
+      NODE_VERSION: 22
+      PYTHON_VERSION: "3.14"
+    steps:
+    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      with:
+        persist-credentials: false
+    - name: "Install base for Python ${{ env.PYTHON_VERSION }}"
+      uses: $/.github/actions/install-base
+      with:
+        python-version: ${{ env.PYTHON_VERSION }}
+        task: check-frontend
+    - name: Set up Node
+      uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+      with:
+        node-version: ${{ env.NODE_VERSION }}
+    - name: Check the HypoFuzz dashboard
+      run: ./build.sh check-frontend
+
+  coverage-report:
+    needs: [basic, req]
+    runs-on: ubuntu-latest
+    steps:
+    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      with:
+        persist-credentials: false
+        # Deep enough to diff the PR merge commit against its base parent.
+        fetch-depth: 2
+    - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+      with:
+        python-version: "3.14"
+    - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+      with:
+        pattern: coverage-data-*
+        path: coverage-data
+    - run: |
+        # PRs which change no python-test-relevant files skip most check-*
+        # tasks entirely (see `if_changed` in hypothesistooling and BUILD_FILES
+        # therein), so several jobs contribute no coverage data and the
+        # combined report can't reach 100%.  Report it anyway, but only
+        # enforce the threshold when the data is complete.
+        FAIL_UNDER=100
+        if [[ "$GITHUB_EVENT_NAME" == pull_request ]] && \
+           ! git diff --name-only HEAD^1 HEAD | \
+             grep -qE '^(hypothesis/(src|tests|rust|scripts|pyproject\.toml|tox\.ini)|tooling/|requirements/|\.github/)'; then
+          echo "Python tests were skipped for this PR, so coverage data is incomplete."
+          FAIL_UNDER=0
+        fi
+        pip install coverage
+        cd hypothesis
+        python -m coverage combine ../coverage-data/*/.coverage*
+        # We set `source = ["hypothesis"]` in [tool.coverage.run] in pyproject.toml,
+        # which means `coverage report` will look for a directory named hypothesis.
+        # cd into the right dir to make that happen.
+        cd src
+        python -m coverage report --rcfile=../pyproject.toml --data-file=../.coverage \
+          --fail-under=$FAIL_UNDER
+
+  check-required:
+    if: always()
+    needs: [basic, req, cross, coverage-report, frontend]
+    runs-on: ubuntu-latest
+    steps:
+    - name: Check required jobs
+      uses: re-actors/alls-green@b5b5b37504aa4183270bd3d855c52a67f212be35 # v1.3.0
+      with:
+        jobs: ${{ toJSON(needs) }}
+
+  release:
+    if: "github.event_name == 'push' && github.repository == 'HypothesisWorks/hypothesis'"
+    needs: [check-required]
+    # granted to the caller so the nested publish job can request an OIDC
+    # token for PyPI trusted publishing; contents:read lets the build jobs check out.
+    permissions:
+      id-token: write
+      contents: read
+    uses: $/.github/workflows/release.yml
+    secrets:
+      GH_TOKEN: ${{ secrets.GH_TOKEN }}

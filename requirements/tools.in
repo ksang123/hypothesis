@@ -5,10 +5,15 @@ dpcontracts
 ipython
 lark
 libcst
+maturin
 mypy
-numpy
+# numpy >= 2.5 typing stubs use the `type` keyword, new in python 3.12.
+# this causes mypy errors when type checking on 3.11. We can
+# drop this pin after we drop python 3.11.
+numpy<2.5
 pelican[markdown]
 pip-tools
+pyrefly
 pyright
 python-dateutil
 requests
@@ -16,12 +21,14 @@ restructuredtext-lint
 ruff
 shed==2024.1.1
 sphinx
+sphinx-autobuild
 sphinx-codeautolink
-sphinx-hoverxref
 sphinx-jsonschema
 furo
 sphinx-selective-exclude
+sphinxcontrib-bibtex
 tox
+tox-uv
 twine
 types-click
 types-pytz
@@ -29,4 +36,13 @@ types-redis
 typing-extensions
 watchdog # for typing
 build
+zizmor
+sortedcontainers-stubs # for typing
+attrs # for typing
+annotated-types # for typing
+pandas-stubs # for typing
+hypercorn # for typing
+psutil # for typing
+starlette # for typing
+trio # for typing
 -r test.in

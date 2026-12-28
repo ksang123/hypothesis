@@ -1,21 +1,84 @@
+import ast
+import copy
+import inspect
+import linecache
 import os
+import sys
 from collections import defaultdict
-from functools import reduce
-from typing import List, Tuple
+from functools import lru_cache
+from pathlib import Path
 
+from ..control import BuildContext
 from ..strategies._internal.core import CompositeStrategy
 from ..strategies._internal.lazy import unwrap_strategies
-from ..control import BuildContext
 from .conjecture.data import ConjectureData
-from pathlib import Path
-import inspect
-import ast
-
-from pathlib import Path
-import sys
 
 sys.path.append(str(Path(__file__).resolve().parents[2]))
-from tracing import trace_calls, getDraws, open_recording, close_recording, clear, getLines
+from tracing import clear, close_recording, open_recording, record_root, trace_calls
+
+
+@lru_cache
+def _parse_file(filename):
+    return ast.parse("".join(linecache.getlines(filename)))
+
+
+def _function_ast(func):
+    """The FunctionDef of ``func`` with the line and column numbers of its file."""
+    code = func.__code__
+    for node in ast.walk(_parse_file(code.co_filename)):
+        if (
+            isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))
+            and node.name == code.co_name
+            and min((d.lineno for d in node.decorator_list), default=node.lineno)
+            == code.co_firstlineno
+        ):
+            return copy.deepcopy(node)
+    raise ValueError(f"could not find the source of {func!r}")
+
+
+def _executed_body(func, line_events):
+    """The statements of ``func`` that ran, with each ``if`` replaced by its taken branch."""
+    stmts = [n for n in ast.walk(func) if isinstance(n, ast.stmt) and n is not func]
+    hit = set()
+    for line in set(line_events):
+        owners = [s for s in stmts if s.lineno <= line <= s.end_lineno]
+        if owners:
+            hit.add(min(owners, key=lambda s: s.end_lineno - s.lineno))
+    return _KeepExecuted(hit).keep(func.body)
+
+
+class _KeepExecuted(ast.NodeTransformer):
+    def __init__(self, hit):
+        super().__init__()
+        self.hit = hit
+
+    def ran(self, stmts):
+        return any(n in self.hit for s in stmts for n in ast.walk(s))
+
+    def keep(self, stmts):
+        out = []
+        for s in stmts:
+            r = self.visit(s)
+            if isinstance(r, list):
+                out.extend(r)
+            elif r is not None:
+                out.append(r)
+        return out
+
+    def generic_visit(self, node):
+        # loops, try, nested defs, ...: kept whole, since a set of lines can't say which iteration ran what
+        return node if self.ran([node]) else None
+
+    def visit_If(self, node):
+        if node not in self.hit:
+            return None
+        return self.keep(node.body if self.ran(node.body) else node.orelse)
+
+    def visit_With(self, node):
+        if not self.ran([node]):
+            return None
+        node.body = self.keep(node.body)
+        return node
 
 
 class UnitTestGenerator:
@@ -35,6 +98,8 @@ class UnitTestGenerator:
         self._PRINT_SOURCE = False
         self._tests = {}
         self._initialized = True
+        # module -> global names that rendered strategy code refers to
+        self._strategy_imports = defaultdict(set)
         script_path = Path(__file__).resolve()
         src_path = script_path.parents[2]
         self.output_file = f"{src_path}/failing_test.py"
@@ -80,23 +145,18 @@ class UnitTestGenerator:
             with open("hypothesis_trace.log", "a") as f:
                 print("=" * 50, file=f)
             open_recording()
-            sys.settrace(trace_calls) #Todo: try swapping with settrace and track only strat lines
-            for name, strat in given_kwargs.items():
-                st = strat._LazyStrategy__wrapped_strategy
-                if isinstance(st, CompositeStrategy):
-                    local = []
-
-                    def dr(s):
-                        v = ctx.data.draw(s)
-                        local.append(v)
-                        return v
-
-                    values[name] = st.definition(dr, *st.args, **st.kwargs)
-                    draws[name] = local
-                else:
-                    values[name] = ctx.data.draw(st)
-                    draws[name] = [values[name]]
-            sys.settrace(None)
+            sys.settrace(trace_calls)
+            try:
+                for name, strat in given_kwargs.items():
+                    st = strat._LazyStrategy__wrapped_strategy
+                    if isinstance(st, CompositeStrategy):
+                        with record_root(st.definition) as root:
+                            values[name] = st.definition(ctx.data.draw, *st.args, **st.kwargs)
+                        draws[name] = root
+                    else:
+                        values[name] = ctx.data.draw(st)
+            finally:
+                sys.settrace(None)
         return values, draws
 
     class _Prefixer(ast.NodeTransformer):
@@ -110,50 +170,66 @@ class UnitTestGenerator:
             return node
 
     class _DrawReplacer(ast.NodeTransformer):
-        def __init__(self, draws, unitTestGen, lines, n, pa, mapping):
+        """Replace each ``draw(...)`` call with what that exact call returned.
+
+        Results are matched to calls by source position, so draws skipped by
+        short-circuiting get nothing, and a call that ran several times (in a
+        loop) is replaced by ``next()`` over its results in order.
+        """
+
+        def __init__(self, draws, unitTestGen, lines, var_name, mapping):
             super().__init__()
-            self.draws = draws
+            self.by_position = defaultdict(list)
+            for d in draws:
+                self.by_position[d.position].append(d)
             self.mapping = mapping
             self.unitTestGenerator = unitTestGen
             self.lines = lines
-            self.var_name = n
-            self.prefixAll = pa
-            self.idx = 0
-            self.funs = set()
+            self.var_name = var_name
+            self.count = 0
 
-        def visit_Name(self, node):
-            if node.id not in self.funs:
-                pass
-                # return ast.Name(id=self.prefixAll + node.id, ctx=node.ctx)
-            return node
+        def _fresh_name(self, kind):
+            self.count += 1
+            return f"{self.var_name}_{kind}{self.count}"
 
         def visit_Call(self, node):
+            if not (isinstance(node.func, ast.Name) and node.func.id == "draw"):
+                return self.generic_visit(node)
+            position = (node.lineno, node.end_lineno, node.col_offset, node.end_col_offset)
+            results = self.by_position.get(position)
+            if not results:
+                return ast.copy_location(ast.Constant(value=None), node)
+            if len(results) == 1:
+                return ast.copy_location(self._render_draw(results[0], node), node)
+            exprs = [ast.unparse(self._render_draw(d, None)) for d in results]
+            name = self._fresh_name("draws")
+            self.lines.append(f"\t{name} = iter([{', '.join(exprs)}])")
+            return ast.copy_location(
+                ast.Call(func=ast.Name("next"), args=[ast.Name(name)], keywords=[]), node
+            )
+
+        def _render_draw(self, draw, call):
+            strategy = unwrap_strategies(draw.strategy)
+            if not isinstance(strategy, CompositeStrategy):
+                return ast.Constant(value=draw.result)
+            name = self._fresh_name("composite_strat")
+            args, kwargs = strategy.args, strategy.kwargs
+            inner = call.args[0] if call is not None and call.args else None
+            # Prefer the argument expressions from the source over their values, when we can map them
             if (
-                isinstance(node.func, ast.Name)
-                and node.func.id == "draw"
-                and self.idx < len(self.draws)
+                isinstance(inner, ast.Call)
+                and ast.unparse(inner.func).rsplit(".", 1)[-1] == strategy.definition.__name__
+                and not any(isinstance(a, ast.Starred) for a in inner.args)
+                and all(k.arg is not None for k in inner.keywords)
             ):
-                if not isinstance(unwrap_strategies(self.draws[self.idx].strategy), CompositeStrategy) or self.draws[self.idx].innerBody is None:
-                    val = self.draws[self.idx].result
-                else:
-                    self.lines.append(f"#{"+"*50}")
-                    newName = f"{self.var_name}_composite_strat{self.idx}"
-                    st = self.draws[self.idx].strategy.wrapped_strategy.definition
-                    prefixer = self.unitTestGenerator._Prefixer(self.mapping)
-                    self.unitTestGenerator.writeParams(st, [ast.unparse(prefixer.visit(self.visit(k.value))) for k in node.args[0].keywords], self.lines, prefix=f"{newName}_")
-                    self.unitTestGenerator._render_strategy_lines(st, self.draws[self.idx].innerBody, newName, self.lines, f"{newName}_")
-                    self.lines.append(f"#{"-"*50}")
-                    val = ast.Name(newName)#ast.Call(func=ast.Name(id=f"Strat from: {self.draws[self.idx].strategy}"), args=[], keywords=[])
-                    self.idx += 1
-                    return val
-                    # val = f"Need to copy {name} into here and call it with {args}"#self.draws[self.idx]
-                self.idx += 1
-                return ast.copy_location(ast.Constant(value=val), node)
-            elif node.func.id == "draw":
-                self.lines += ["#The next thing is null because it is out of bounds"]
-                return ast.Constant(value=None)
-            self.funs.add(node.func.id)
-            return self.generic_visit(node)
+                prefixer = self.unitTestGenerator._Prefixer(self.mapping)
+                args = [prefixer.visit(self.visit(a)) for a in inner.args]
+                kwargs = {k.arg: prefixer.visit(self.visit(k.value)) for k in inner.keywords}
+            self.lines.append(f"#{'+' * 50}")
+            self.unitTestGenerator.writeParams(strategy.definition, args, kwargs, self.lines, prefix=f"{name}_")
+            self.unitTestGenerator._render_strategy_lines(strategy.definition, draw, name, self.lines, f"{name}_")
+            self.lines.append(f"#{'-' * 50}")
+            return ast.Name(name)
 
 
     def swap(self, stmt, prefix, var_name, mapping, lines, indent=1):
@@ -219,67 +295,26 @@ class UnitTestGenerator:
         for l in ast.unparse(value).split("\n"):
             lines.append(f"{indent_str}{l}")
 
-    def _render_strategy_lines(self, df, draws, var_name, lines, scope_prefix = ""):
-        source = self._extract_source_code(df)
-        tree = ast.parse(source)
-        body = tree.body[0].body
-        prefix = f"{var_name}_"
-        mapping = {a.arg: scope_prefix + a.arg for a in tree.body[0].args.args[1:]}
-        # lines = []
-        replacer = self._DrawReplacer(draws, self, lines, var_name, scope_prefix, mapping)
-        self._render_body(body, replacer, prefix, var_name, mapping, lines)
-        # return lines
-
-    def _render_body(self, body, replacer, prefix, var_name, mapping, lines):
-        for i, stmt in enumerate(body):
+    def _render_strategy_lines(self, df, draw, var_name, lines, scope_prefix=""):
+        """Write the statements of composite ``df`` that ran during ``draw``."""
+        func = _function_ast(df)
+        mapping = {a.arg: scope_prefix + a.arg for a in func.args.args[1:]}
+        replacer = self._DrawReplacer(draw.innerBody or [], self, lines, var_name, mapping)
+        for stmt in _executed_body(func, draw.lines):
             stmt = replacer.visit(stmt)
-            self.swap(stmt, prefix, var_name, mapping, lines)
-            # `if ...: return x` must skip the rest of the body, so put the rest under an else
-            if isinstance(stmt, ast.If) and not stmt.orelse and isinstance(stmt.body[-1], ast.Return) and body[i + 1:]:
-                rest = []
-                replacer.lines = rest
-                self._render_body(body[i + 1:], replacer, prefix, var_name, mapping, rest)
-                replacer.lines = lines
-                lines.append("\telse:")
-                lines.extend(f"\t{l}" for l in rest)
-                return
+            self._strategy_imports[df.__module__].update(
+                n.id
+                for n in ast.walk(stmt)
+                if isinstance(n, ast.Name) and n.id not in mapping and n.id in df.__globals__
+            )
+            self.swap(stmt, f"{var_name}_", var_name, mapping, lines)
 
-    def writeParams(self, df, args, lines, prefix = ""):
-        for default in zip(ast.parse(self._extract_source_code(df)).body[0].args.args[1:], args):
-            lines.append(f"\t{prefix}{default[0].arg}={default[1]}")
-
-    def extractCommands(self, commands: Tuple[str, str, List[int]]) -> str:
-        class Filter(ast.NodeTransformer):
-            def __init__(self, ints: List[int], name: str):
-                self.ints = ints
-                self.name = name
-            def generic_visit(self, node):
-                if hasattr(node, 'lineno'):
-                    if node.lineno in self.ints:
-                        self.ints.remove(node.lineno)
-                        return super().generic_visit(node)
-                    else:
-                        return None
-                return super().generic_visit(node)
-            def visit_FunctionDef(self, node):
-                if node.name == self.name:
-                    node.body = [self.generic_visit(x) for x in node.body]
-                    return node
-                return None
-            def visit_ImportFrom(self, node): #TODO
-                return None
-            def visit_Import(self, node): #TODO
-                return None
-        with open(commands[0], "r") as f:
-            tree = ast.parse(f.read())
-        return ast.unparse(Filter(commands[2], commands[1]).visit(tree))
-            # func: ast.FunctionDef = list(filter(lambda x: isinstance(x, ast.FunctionDef) and x.name == commands[1], tree.body))[0]
-            # func.body = list(filter(lambda x: any([i in range(x.lineno, x.end_lineno) for i in commands[2]]), func.body))
-            # return "\n".join([ast.unparse(x) for x in func.body])
-        # def f(acc, x):
-        #     pass
-        # reduce(f, l, )
-
+    def writeParams(self, df, args, kwargs, lines, prefix=""):
+        bound = inspect.signature(df).bind_partial(None, *args, **kwargs)
+        bound.apply_defaults()
+        for name, value in list(bound.arguments.items())[1:]:
+            src = ast.unparse(value) if isinstance(value, ast.AST) else repr(value)
+            lines.append(f"\t{prefix}{name} = {src}")
 
     def _generate_test_body(self, test_name, test):
 
@@ -315,16 +350,8 @@ class UnitTestGenerator:
         for var_name, strat in given_kwargs.items():
             st = strat._LazyStrategy__wrapped_strategy  # private? nah
             if isinstance(st, CompositeStrategy):
-                self.writeParams(st.definition, st.args, lines)
-                # lines.extend(self._render_strategy_lines(st.definition, captured_values, var_name))
-                l: List[Tuple[str, str, List[int]]] = getLines()
-                from types import FrameType
-                # def r(f):
-                #     with open(f[0], 'r') as fi:
-                #         x = fi.readlines()
-                #     return "\n".join([f"{x[i - 1]}" for i in f[2]])
-                lines.extend(map(lambda x: self.extractCommands(x), l))
-                self._render_strategy_lines(st.definition, getDraws(), var_name, lines)
+                self.writeParams(st.definition, st.args, st.kwargs, lines)
+                self._render_strategy_lines(st.definition, draws[var_name], var_name, lines)
             else:
                 lines.append(f"\t{var_name} = {values[var_name]!r}")
 
@@ -395,6 +422,9 @@ class UnitTestGenerator:
             for mod, names in existing_imports.items():
                 if names:
                     module_to_names[mod].update(names)
+
+        for mod, names in self._strategy_imports.items():
+            module_to_names[mod].update(names)
 
         final_funcs = existing_funcs if self._KEEP_FUNCS else {}
         final_funcs.update(new_funcs)

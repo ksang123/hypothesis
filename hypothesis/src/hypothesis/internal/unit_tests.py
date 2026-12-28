@@ -66,13 +66,17 @@ class _KeepExecuted(ast.NodeTransformer):
         return out
 
     def generic_visit(self, node):
+        if not isinstance(node, ast.stmt):
+            return super().generic_visit(node)
         # loops, try, nested defs, ...: kept whole, since a set of lines can't say which iteration ran what
         return node if self.ran([node]) else None
 
     def visit_If(self, node):
         if node not in self.hit:
             return None
-        return self.keep(node.body if self.ran(node.body) else node.orelse)
+        test = self.visit(node.test)
+        test_stmt = ast.copy_location(ast.Expr(value=test), node.test)
+        return [test_stmt] + self.keep(node.body if self.ran(node.body) else node.orelse)
 
     def visit_With(self, node):
         if not self.ran([node]):

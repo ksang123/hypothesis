@@ -5,6 +5,11 @@ import shitStart
 import random
 from RBtrees import *
 
+def doNothing():
+    x = 9
+    return 67
+
+
 @st.composite
 def rb_functional_tree(draw, depth=0, max_depth=6):
     if depth >= max_depth or draw(st.booleans()):
@@ -15,7 +20,10 @@ def rb_functional_tree(draw, depth=0, max_depth=6):
     left = draw(rb_functional_tree(depth=depth + 1, max_depth=max_depth))
     right = draw(rb_functional_tree(depth=depth + 1, max_depth=max_depth))
 
-    node = RBTreeFunctional(value, Color.BLACK, left, right)
+    node = RBTreeFunctional(value,
+                            Color.BLACK,
+                            left,
+                            right)
     return node
 
 
@@ -23,7 +31,7 @@ def rb_functional_tree(draw, depth=0, max_depth=6):
 def rb_imperative_tree(draw, max_depth=6, current_depth=0, low=0, high=100, parent=None):
     if current_depth >= max_depth or high - low <= 1 or draw(st.booleans()):
         return None
-
+    doNothing()
     value = draw(st.integers(min_value=low + 1, max_value=high - 1))
 
     left = draw(rb_imperative_tree(

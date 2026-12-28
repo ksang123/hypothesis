@@ -1,7 +1,10 @@
 import os
 from collections import defaultdict
+from functools import reduce
+from typing import List, Tuple
 
 from ..strategies._internal.core import CompositeStrategy
+from ..strategies._internal.lazy import unwrap_strategies
 from ..control import BuildContext
 from .conjecture.data import ConjectureData
 from pathlib import Path
@@ -107,9 +110,10 @@ class UnitTestGenerator:
             return node
 
     class _DrawReplacer(ast.NodeTransformer):
-        def __init__(self, draws, unitTestGen, lines, n, pa):
+        def __init__(self, draws, unitTestGen, lines, n, pa, mapping):
             super().__init__()
             self.draws = draws
+            self.mapping = mapping
             self.unitTestGenerator = unitTestGen
             self.lines = lines
             self.var_name = n
@@ -129,13 +133,14 @@ class UnitTestGenerator:
                 and node.func.id == "draw"
                 and self.idx < len(self.draws)
             ):
-                if self.draws[self.idx].result is not None or self.draws[self.idx].innerBody is None:
+                if not isinstance(unwrap_strategies(self.draws[self.idx].strategy), CompositeStrategy) or self.draws[self.idx].innerBody is None:
                     val = self.draws[self.idx].result
                 else:
                     self.lines.append(f"#{"+"*50}")
                     newName = f"{self.var_name}_composite_strat{self.idx}"
                     st = self.draws[self.idx].strategy.wrapped_strategy.definition
-                    self.unitTestGenerator.writeParams(st, [ast.unparse(self.visit(k.value)) for k in node.args[0].keywords], self.lines, prefix=f"{newName}_")
+                    prefixer = self.unitTestGenerator._Prefixer(self.mapping)
+                    self.unitTestGenerator.writeParams(st, [ast.unparse(prefixer.visit(self.visit(k.value))) for k in node.args[0].keywords], self.lines, prefix=f"{newName}_")
                     self.unitTestGenerator._render_strategy_lines(st, self.draws[self.idx].innerBody, newName, self.lines, f"{newName}_")
                     self.lines.append(f"#{"-"*50}")
                     val = ast.Name(newName)#ast.Call(func=ast.Name(id=f"Strat from: {self.draws[self.idx].strategy}"), args=[], keywords=[])
@@ -219,17 +224,62 @@ class UnitTestGenerator:
         tree = ast.parse(source)
         body = tree.body[0].body
         prefix = f"{var_name}_"
-        mapping = {}
+        mapping = {a.arg: scope_prefix + a.arg for a in tree.body[0].args.args[1:]}
         # lines = []
-        replacer = self._DrawReplacer(draws, self, lines, var_name, scope_prefix)
-        for stmt in body:
+        replacer = self._DrawReplacer(draws, self, lines, var_name, scope_prefix, mapping)
+        self._render_body(body, replacer, prefix, var_name, mapping, lines)
+        # return lines
+
+    def _render_body(self, body, replacer, prefix, var_name, mapping, lines):
+        for i, stmt in enumerate(body):
             stmt = replacer.visit(stmt)
             self.swap(stmt, prefix, var_name, mapping, lines)
-        # return lines
+            # `if ...: return x` must skip the rest of the body, so put the rest under an else
+            if isinstance(stmt, ast.If) and not stmt.orelse and isinstance(stmt.body[-1], ast.Return) and body[i + 1:]:
+                rest = []
+                replacer.lines = rest
+                self._render_body(body[i + 1:], replacer, prefix, var_name, mapping, rest)
+                replacer.lines = lines
+                lines.append("\telse:")
+                lines.extend(f"\t{l}" for l in rest)
+                return
 
     def writeParams(self, df, args, lines, prefix = ""):
         for default in zip(ast.parse(self._extract_source_code(df)).body[0].args.args[1:], args):
             lines.append(f"\t{prefix}{default[0].arg}={default[1]}")
+
+    def extractCommands(self, commands: Tuple[str, str, List[int]]) -> str:
+        class Filter(ast.NodeTransformer):
+            def __init__(self, ints: List[int], name: str):
+                self.ints = ints
+                self.name = name
+            def generic_visit(self, node):
+                if hasattr(node, 'lineno'):
+                    if node.lineno in self.ints:
+                        self.ints.remove(node.lineno)
+                        return super().generic_visit(node)
+                    else:
+                        return None
+                return super().generic_visit(node)
+            def visit_FunctionDef(self, node):
+                if node.name == self.name:
+                    node.body = [self.generic_visit(x) for x in node.body]
+                    return node
+                return None
+            def visit_ImportFrom(self, node): #TODO
+                return None
+            def visit_Import(self, node): #TODO
+                return None
+        with open(commands[0], "r") as f:
+            tree = ast.parse(f.read())
+        return ast.unparse(Filter(commands[2], commands[1]).visit(tree))
+            # func: ast.FunctionDef = list(filter(lambda x: isinstance(x, ast.FunctionDef) and x.name == commands[1], tree.body))[0]
+            # func.body = list(filter(lambda x: any([i in range(x.lineno, x.end_lineno) for i in commands[2]]), func.body))
+            # return "\n".join([ast.unparse(x) for x in func.body])
+        # def f(acc, x):
+        #     pass
+        # reduce(f, l, )
+
 
     def _generate_test_body(self, test_name, test):
 
@@ -267,14 +317,14 @@ class UnitTestGenerator:
             if isinstance(st, CompositeStrategy):
                 self.writeParams(st.definition, st.args, lines)
                 # lines.extend(self._render_strategy_lines(st.definition, captured_values, var_name))
-                l = getLines()
+                l: List[Tuple[str, str, List[int]]] = getLines()
                 from types import FrameType
-                def r(f):
-                    with open(f[0], 'r') as fi:
-                        x = fi.readlines()
-                    return f"{x[f[1] - 1]}"
-                lines.extend(map(lambda x: r(x), l))
-                # self._render_strategy_lines(st.definition, getDraws(), var_name, lines)
+                # def r(f):
+                #     with open(f[0], 'r') as fi:
+                #         x = fi.readlines()
+                #     return "\n".join([f"{x[i - 1]}" for i in f[2]])
+                lines.extend(map(lambda x: self.extractCommands(x), l))
+                self._render_strategy_lines(st.definition, getDraws(), var_name, lines)
             else:
                 lines.append(f"\t{var_name} = {values[var_name]!r}")
 

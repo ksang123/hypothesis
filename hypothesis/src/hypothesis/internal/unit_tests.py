@@ -12,6 +12,7 @@ from ..control import BuildContext
 from ..strategies._internal.core import CompositeStrategy
 from ..strategies._internal.lazy import unwrap_strategies
 from .conjecture.data import ConjectureData
+from .escalation import is_hypothesis_file
 
 sys.path.append(str(Path(__file__).resolve().parents[2]))
 from tracing import clear, close_recording, open_recording, record_root, trace_calls
@@ -85,6 +86,35 @@ class _KeepExecuted(ast.NodeTransformer):
         return node
 
 
+def failure_location(test_func, origin):
+    """Where to import ``test_func`` from and where to report the failure.
+
+    The module and output directory come from the test function itself, since
+    ``origin`` points at wherever the exception was raised (often a helper
+    module or a library).  Returns None for tests we can't regenerate, such as
+    state machines, whose test function lives inside Hypothesis.
+    """
+    try:
+        test_file = inspect.getsourcefile(test_func)
+    except TypeError:
+        return None
+    if test_file is None or is_hypothesis_file(test_file):
+        return None
+    module = test_func.__module__
+    if module == "__main__":
+        module = os.path.splitext(os.path.basename(test_file))[0]
+    if origin is not None and origin.filename is not None:
+        filename, lineno = origin.filename, origin.lineno
+    else:
+        filename, lineno = test_file, test_func.__code__.co_firstlineno
+    return {
+        "module": module,
+        "filename": filename,
+        "lineno": lineno,
+        "output_file": os.path.join(os.path.dirname(test_file), "failing_test.py"),
+    }
+
+
 class UnitTestGenerator:
     _instance = None
 
@@ -152,7 +182,7 @@ class UnitTestGenerator:
             sys.settrace(trace_calls)
             try:
                 for name, strat in given_kwargs.items():
-                    st = strat._LazyStrategy__wrapped_strategy
+                    st = unwrap_strategies(strat)
                     if isinstance(st, CompositeStrategy):
                         with record_root(st.definition) as root:
                             values[name] = st.definition(ctx.data.draw, *st.args, **st.kwargs)
@@ -352,7 +382,7 @@ class UnitTestGenerator:
         #     lines.append('\t"""')
 
         for var_name, strat in given_kwargs.items():
-            st = strat._LazyStrategy__wrapped_strategy  # private? nah
+            st = unwrap_strategies(strat)
             if isinstance(st, CompositeStrategy):
                 self.writeParams(st.definition, st.args, st.kwargs, lines)
                 self._render_strategy_lines(st.definition, draws[var_name], var_name, lines)
@@ -450,6 +480,7 @@ class UnitTestGenerator:
             for name, code in final_funcs.items():
                 f.write(code.rstrip() + "\n\n")
 
+        self._tests.clear()
         print(f"[unit-test-generator] Wrote {len(new_funcs)} test(s) to {output_file}")
 
 

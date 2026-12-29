@@ -89,6 +89,8 @@ def instrument_hypothesis():
     from hypothesis.strategies._internal.lazy import unwrap_strategies
 
     original_draw = ConjectureData.draw
+    if getattr(original_draw, "_instrumented", False):
+        return
 
     def instrumented_draw(self, strategy, observe_as=None):
         if not (recordStarts and draw_stack):
@@ -118,4 +120,5 @@ def instrument_hypothesis():
             assert draw_stack[-1] is node
             draw_stack.pop()
 
+    instrumented_draw._instrumented = True
     ConjectureData.draw = instrumented_draw

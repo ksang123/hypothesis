@@ -158,7 +158,7 @@ from hypothesis.strategies._internal.strategies import (
 from hypothesis.utils.conventions import not_set
 from hypothesis.utils.threading import ThreadLocal
 from hypothesis.vendor.pretty import RepresentationPrinter
-from hypothesis.internal.unit_tests import UnitTestGenerator
+from hypothesis.internal.unit_tests import UnitTestGenerator, failure_location
 from hypothesis.version import __version__
 
 TestFunc = TypeVar("TestFunc", bound=Callable)
@@ -1522,14 +1522,9 @@ class StateForActualGivenExecution:
     def save_failing_explicit_example(
         self, example_kwargs: dict[str, object], origin: InterestingOrigin) -> None:
         """Record failing explicit examples for UnitTestGenerator."""
-        import os.path
-
-        if origin.filename is None:
+        location = failure_location(self.test, origin)
+        if location is None:
             return
-
-        source_filename = origin.filename
-        module_name = os.path.splitext(os.path.basename(source_filename))[0]
-        line_number = getattr(origin, "lineno", None)
 
         args = self.stuff.args
         kwargs = dict(self.stuff.kwargs)
@@ -1606,24 +1601,21 @@ class StateForActualGivenExecution:
         for v in list(args) + list(kwargs.values()):
             register(v)
 
-        source_dir = os.path.dirname(source_filename)
-        output_file = os.path.join(source_dir, "failing_test.py")
-
         UnitTestGenerator().add_test(
             self.test.__name__,
             {
-                "module": module_name,
+                "module": location["module"],
                 "func_name": self.test.__name__,
                 "args": args,
                 "kwargs": kwargs,
                 "arg_slices": {},
                 "context": context,
-                "filename": source_filename,
-                "lineno": line_number,
+                "filename": location["filename"],
+                "lineno": location["lineno"],
                 "test_func": self.test,  # Pass the actual function for source extraction
                 "given_kwargs": {},
                 "choices": [],
-            }, output_file
+            }, location["output_file"]
         )
 
     def run_engine(self):

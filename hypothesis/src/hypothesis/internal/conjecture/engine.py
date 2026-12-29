@@ -1061,27 +1061,16 @@ class ConjectureRunner:
 
     def save_failing_test_info(self, data: ConjectureResult) -> None:
         """Save complete information needed to reproduce a failing test."""
-        import os.path
         from ...control import BuildContext
-        from ...internal.unit_tests import UnitTestGenerator
+        from ...internal.unit_tests import UnitTestGenerator, failure_location
 
-        # Get test function details
         state = self._test_function.__self__
-        tmp = ConjectureData.for_choices(data.choices)
-        test_func = state.test  # The actual test function
-
-        if not hasattr(self.tree.root.transition, "interesting_origin"):
-            print("Probably a state machine test — skipping.")
+        test_func = state.test
+        location = failure_location(test_func, data.interesting_origin)
+        if location is None:
             return
 
-        origin = self.tree.root.transition.interesting_origin
-        source_filename = origin.filename
-        source_dir = os.path.dirname(source_filename)
-        module_name = os.path.splitext(os.path.basename(source_filename))[0]
-        line_number = getattr(origin, "lineno", None)
-
-        # Create output file path in the same directory as the source file
-        output_file = os.path.join(source_dir, "failing_test.py")
+        tmp = ConjectureData.for_choices(data.choices)
         with BuildContext(tmp, wrapped_test=state.wrapped_test) as ctx:
             args = state.stuff.args
             kwargs = dict(state.stuff.kwargs)
@@ -1091,18 +1080,18 @@ class ConjectureRunner:
         UnitTestGenerator().add_test(
             test_func.__name__,
             {
-                "module": module_name,
+                "module": location["module"],
                 "func_name": test_func.__name__,
                 "args": args,
                 "kwargs": kwargs,
                 "arg_slices": arg_slices,
                 "context": ctx,
-                "filename": source_filename,
-                "lineno": line_number,
+                "filename": location["filename"],
+                "lineno": location["lineno"],
                 "test_func": test_func,  # Pass the actual function for source extraction
                 "given_kwargs": state.stuff.given_kwargs,
                 "choices": data.choices,
-            }, output_file
+            }, location["output_file"]
         )
 
 

@@ -153,6 +153,10 @@ else:
         )
 
     def pytest_configure(config):
+        with open("hypothesis_trace.log", "w") as f:
+            print("", file=f)
+        from tracing import instrument_hypothesis
+        instrument_hypothesis()
         config.addinivalue_line("markers", "hypothesis: Tests which use hypothesis.")
         if not _any_hypothesis_option(config):
             return
@@ -467,6 +471,12 @@ else:
     # (the reverse case is already an explicit error in Hypothesis)
     # We do this here so that it catches people on old Pytest versions too.
     from _pytest import fixtures
+
+
+    def pytest_sessionfinish(session, exitstatus):
+        from hypothesis.internal.unit_tests import UnitTestGenerator
+        UnitTestGenerator().render()
+
 
     def _ban_given_call(self, function):
         if "hypothesis" in sys.modules:
